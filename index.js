@@ -3,10 +3,10 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const cron = require('node-cron');
 const { Resend } = require('resend');
-
+ 
 const app = express();
 app.use(express.json());
-
+ 
 const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 const RESEND_KEY = process.env.RESEND_API_KEY;
 const TWILIO_SID = process.env.TWILIO_ACCOUNT_SID;
@@ -14,11 +14,11 @@ const TWILIO_TOKEN = process.env.TWILIO_AUTH_TOKEN;
 const TWILIO_WA = process.env.TWILIO_WHATSAPP_FROM;
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
 const ADMIN_WA = process.env.ADMIN_WHATSAPP;
-
+ 
 const resend = new Resend(RESEND_KEY);
 let suscriptores = [];
 let alertasEnviadas = new Set();
-
+ 
 // ─── SCRAPING DIAN (URLs corregidas) ─────────────────────
 async function scrapearDIAN() {
   console.log('🔍 Revisando portal DIAN...');
@@ -27,9 +27,9 @@ async function scrapearDIAN() {
     { url: 'https://www.dian.gov.co/normatividad/Paginas/Circulares.aspx', tipo: 'Circular' },
     { url: 'https://www.dian.gov.co/Paginas/default.aspx', tipo: 'Novedad DIAN' },
   ];
-
+ 
   let novedades = [];
-
+ 
   for (const fuente of fuentes) {
     try {
       const { data } = await axios.get(fuente.url, {
@@ -40,10 +40,10 @@ async function scrapearDIAN() {
         },
         timeout: 20000
       });
-
+ 
       const $ = cheerio.load(data);
       const items = [];
-
+ 
       // Busca enlaces con texto relevante
       $('a, h2, h3, li').each((i, el) => {
         const texto = $(el).text().replace(/\s+/g, ' ').trim();
@@ -56,7 +56,7 @@ async function scrapearDIAN() {
         }
         if (items.length >= 8) return false;
       });
-
+ 
       for (const item of items) {
         const id = item.titulo.substring(0, 60).toLowerCase().replace(/\s/g, '');
         if (!alertasEnviadas.has(id)) {
@@ -69,10 +69,10 @@ async function scrapearDIAN() {
       console.error(`Error scraping ${fuente.url}: ${err.message}`);
     }
   }
-
+ 
   return novedades;
 }
-
+ 
 // ─── RESUMIR CON IA ───────────────────────────────────────
 async function resumirConIA(novedad) {
   try {
@@ -101,7 +101,7 @@ URGENCIA: Alta / Media / Baja`,
     return `TITULO: ${novedad.titulo.substring(0, 60)}\nQUE CAMBIO: Nueva publicación en portal DIAN\nIMPACTO: Revisar portal DIAN para más detalles\nURGENCIA: Media`;
   }
 }
-
+ 
 // ─── ENVIAR EMAIL ─────────────────────────────────────────
 async function enviarEmail(destinatario, resumen, novedad) {
   try {
@@ -127,7 +127,7 @@ async function enviarEmail(destinatario, resumen, novedad) {
     console.error(`❌ Error email ${destinatario.email}:`, err.message);
   }
 }
-
+ 
 // ─── ENVIAR WHATSAPP ──────────────────────────────────────
 async function enviarWhatsApp(destinatario, resumen, novedad) {
   if (!destinatario.whatsapp) return;
@@ -143,7 +143,7 @@ async function enviarWhatsApp(destinatario, resumen, novedad) {
     console.error(`❌ Error WhatsApp:`, err.message);
   }
 }
-
+ 
 // ─── PROCESO PRINCIPAL ────────────────────────────────────
 async function procesarAlertas() {
   const novedades = await scrapearDIAN();
@@ -164,13 +164,13 @@ async function procesarAlertas() {
     }
   }
 }
-
+ 
 // ─── CRON: cada hora ──────────────────────────────────────
 cron.schedule('0 * * * *', () => { console.log('⏰ Cron ejecutando...'); procesarAlertas(); });
-
+ 
 // ─── ENDPOINTS ────────────────────────────────────────────
 app.get('/', (req, res) => res.json({ status: '✅ NormaBot activo', suscriptores: suscriptores.length, alertasDetectadas: alertasEnviadas.size }));
-
+ 
 app.post('/suscribir', (req, res) => {
   const { nombre, email, whatsapp } = req.body;
   if (!nombre || !email) return res.status(400).json({ error: 'Faltan datos' });
@@ -180,11 +180,16 @@ app.post('/suscribir', (req, res) => {
   console.log(`➕ Nuevo suscriptor: ${nombre} (${email})`);
   res.json({ message: '✅ Suscrito correctamente' });
 });
-
+ 
 app.get('/ejecutar', async (req, res) => {
   res.json({ message: 'Ejecutando scraping...' });
   await procesarAlertas();
 });
+ 
+app.get('/suscriptores', (req, res) => res.json({ total: suscriptores.length, lista: suscriptores.map(s => ({ nombre: s.nombre, email: s.email })) }));
+ 
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 NormaBot corriendo en puerto ${PORT}`));
 
 app.get('/suscriptores', (req, res) => res.json({ total: suscriptores.length, lista: suscriptores.map(s => ({ nombre: s.nombre, email: s.email })) }));
 
